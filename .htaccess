@@ -1,0 +1,10 @@
+# Evitar listar directorios
+Options -Indexes
+
+# Bloquear acceso HTTP a archivos de configuración, base de datos y scripts de control
+<FilesMatch "\.(ini|sql|env|log|md|git.*)$">
+    Require all denied
+</FilesMatch>
+
+# Forzar codificación UTF-8 en respuestas HTTP
+AddDefaultCharset UTF-8

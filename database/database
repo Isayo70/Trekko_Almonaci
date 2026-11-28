@@ -1,0 +1,132 @@
+-- ==========================================================
+-- SCRIPT DE INICIALIZACIÓN: BASE DE DATOS TREKKO
+-- CHARSET: utf8mb4 (Soporte completo Unicode y Emojis)
+-- ==========================================================
+
+CREATE DATABASE IF NOT EXISTS `trekko` 
+CHARACTER SET utf8mb4 
+COLLATE utf8mb4_unicode_ci;
+
+USE `trekko`;
+
+-- Desactivar temporalmente revisión de claves foráneas para reconstrucción limpia
+SET FOREIGN_KEY_CHECKS = 0;
+
+DROP TABLE IF EXISTS `itinerario_detalle`;
+DROP TABLE IF EXISTS `itinerarios`;
+DROP TABLE IF EXISTS `experiencias`;
+DROP TABLE IF EXISTS `municipios`;
+DROP TABLE IF EXISTS `usuarios`;
+
+SET FOREIGN_KEY_CHECKS = 1;
+
+-- ----------------------------------------------------------
+-- 1. TABLA: municipios
+-- ----------------------------------------------------------
+CREATE TABLE `municipios` (
+    `id_municipio` INT(11) NOT NULL AUTO_INCREMENT,
+    `nombre` VARCHAR(100) NOT NULL,
+    `descripcion` TEXT DEFAULT NULL,
+    PRIMARY KEY (`id_municipio`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------
+-- 2. TABLA: usuarios
+-- ----------------------------------------------------------
+CREATE TABLE `usuarios` (
+    `id_usuario` INT(11) NOT NULL AUTO_INCREMENT,
+    `nombre` VARCHAR(100) NOT NULL,
+    `correo` VARCHAR(100) NOT NULL,
+    `password` VARCHAR(255) NOT NULL,
+    `tipo_usuario` ENUM('visitante', 'habitante', 'prestador', 'admin') DEFAULT 'visitante',
+    `puntos_exploracion` INT(11) DEFAULT 0,
+    `fecha_registro` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id_usuario`),
+    UNIQUE KEY `uk_usuario_correo` (`correo`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------
+-- 3. TABLA: experiencias
+-- ----------------------------------------------------------
+CREATE TABLE `experiencias` (
+    `id_experiencia` INT(11) NOT NULL AUTO_INCREMENT,
+    `nombre` VARCHAR(150) NOT NULL,
+    `descripcion` TEXT DEFAULT NULL,
+    `categoria` ENUM('Naturaleza y aventura', 'Gastronomía', 'Cultura e historia', 'Hospedaje') NOT NULL,
+    `precio` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    `duracion_horas` DECIMAL(4,2) NOT NULL DEFAULT 0.00,
+    `imagen` VARCHAR(255) DEFAULT 'placeholder.jpg',
+    `id_municipio` INT(11) DEFAULT NULL,
+    `id_prestador` INT(11) DEFAULT NULL,
+    PRIMARY KEY (`id_experiencia`),
+    KEY `idx_experiencias_municipio` (`id_municipio`),
+    KEY `idx_experiencias_prestador` (`id_prestador`),
+    CONSTRAINT `fk_exp_municipio` FOREIGN KEY (`id_municipio`) 
+        REFERENCES `municipios` (`id_municipio`) 
+        ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT `fk_exp_prestador` FOREIGN KEY (`id_prestador`) 
+        REFERENCES `usuarios` (`id_usuario`) 
+        ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------
+-- 4. TABLA: itinerarios
+-- ----------------------------------------------------------
+CREATE TABLE `itinerarios` (
+    `id_itinerario` INT(11) NOT NULL AUTO_INCREMENT,
+    `id_usuario` INT(11) NOT NULL,
+    `nombre_itinerario` VARCHAR(100) NOT NULL,
+    `presupuesto_total` DECIMAL(10,2) DEFAULT 0.00,
+    `tiempo_total_horas` DECIMAL(4,2) DEFAULT 0.00,
+    `fecha_creacion` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id_itinerario`),
+    KEY `idx_itinerarios_usuario` (`id_usuario`),
+    CONSTRAINT `fk_itinerario_usuario` FOREIGN KEY (`id_usuario`) 
+        REFERENCES `usuarios` (`id_usuario`) 
+        ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------
+-- 5. TABLA: itinerario_detalle
+-- ----------------------------------------------------------
+CREATE TABLE `itinerario_detalle` (
+    `id_detalle` INT(11) NOT NULL AUTO_INCREMENT,
+    `id_itinerario` INT(11) NOT NULL,
+    `id_experiencia` INT(11) NOT NULL,
+    `hora_programada` TIME DEFAULT NULL,
+    PRIMARY KEY (`id_detalle`),
+    KEY `idx_detalle_itinerario` (`id_itinerario`),
+    KEY `idx_detalle_experiencia` (`id_experiencia`),
+    CONSTRAINT `fk_detalle_itinerario` FOREIGN KEY (`id_itinerario`) 
+        REFERENCES `itinerarios` (`id_itinerario`) 
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT `fk_detalle_experiencia` FOREIGN KEY (`id_experiencia`) 
+        REFERENCES `experiencias` (`id_experiencia`) 
+        ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ==========================================================
+-- DATOS INICIALES (SEED DATA)
+-- ==========================================================
+
+-- Municipios
+INSERT INTO `municipios` (`id_municipio`, `nombre`, `descripcion`) VALUES
+(1, 'Aguascalientes', 'Capital del estado, famosa por su arquitectura colonial, jardines y rica historia.'),
+(2, 'Calvillo', 'Pueblo Mágico famoso por sus huertos de guayaba, cascadas y hermosa sierra.'),
+(3, 'San José de Gracia', 'Hogar del Cristo Roto, cañones y puentes colgantes sobre la presa Calles.'),
+(4, 'Real de Asientos', 'Pueblo Mágico minero con túneles subterráneos y pinacotecas históricas.');
+
+-- Experiencias
+INSERT INTO `experiencias` (`id_experiencia`, `nombre`, `descripcion`, `categoria`, `precio`, `duracion_horas`, `imagen`, `id_municipio`, `id_prestador`) VALUES
+(1, 'Ruta de la Guayaba', 'Recorrido por huertos y degustación en fábricas artesanales de dulces de guayaba.', 'Gastronomía', 180.00, 2.50, 'guayaba.jpg', 2, NULL),
+(2, 'Aventura en Boca de Túnel', 'Circuito extremo con 13 puentes colgantes y dos tirolesas en el cañón de Boca de Túnel.', 'Naturaleza y aventura', 350.00, 4.00, 'boca_tunel.jpg', 3, NULL),
+(3, 'Ruta de Ciclismo de Montaña (MTB)', 'Recorrido técnico guiado por senderos naturales y crestas de la sierra.', 'Naturaleza y aventura', 0.00, 3.50, 'ciclismo.jpg', 2, NULL),
+(4, 'Santuario del Cristo Roto', 'Traslado en lancha sobre la presa Plutarco Elías Calles y visita guiada a la isla.', 'Cultura e historia', 120.00, 2.00, 'cristo.jpg', 3, NULL),
+(5, 'Cabañas Sierra Escondida', 'Estancia ecológica de descanso en cabañas de madera con vista panorámica a la montaña.', 'Hospedaje', 1200.00, 24.00, 'cabanas.jpg', 2, NULL),
+(6, 'Recorrido Histórico Centro', 'Paseo peatonal por Plaza de la Patria, Exedra, Teatro Morelos y Palacio de Gobierno.', 'Cultura e historia', 0.00, 1.50, 'centro.jpg', 1, NULL),
+(7, 'Tour de Antojitos Locales', 'Ruta culinaria por las tradicionales cenadurías y puestos típicos del centro.', 'Gastronomía', 150.00, 2.00, 'antojitos.jpg', 1, NULL);
+
+-- Usuario Administrador de ejemplo (Contraseña inicial: Admin1234*)
+-- Hash generado mediante password_hash('Admin1234*', PASSWORD_DEFAULT)
+INSERT INTO `usuarios` (`id_usuario`, `nombre`, `correo`, `password`, `tipo_usuario`, `puntos_exploracion`) VALUES
+(1, 'Administrador Trekko', 'admin@trekko.mx', '$2y$10$wNqZ2eO7tG71cEkn5pW3teA44bKzGg4aR2e9G2lH0zC4cW9X.wF7q', 'admin', 500);
