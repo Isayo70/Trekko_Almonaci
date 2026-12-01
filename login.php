@@ -3,48 +3,50 @@
 require_once 'bootstrap.php';
 
 $mensaje_error = '';
-$correo = ''; 
+$correo = '';
 
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
     // Validación de seguridad CSRF
-    if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])) {
-        die("Acción denegada: Token de seguridad inválido.");
-    }
+    validar_csrf();
 
-    $correo = trim($_POST['correo']);
-    $password_ingresado = $_POST['password'];
+    $correo = post_str('correo');
+    $password_ingresado = post_raw_str('password');
 
-    $stmt = $conexion->prepare("SELECT id_usuario, nombre, password FROM usuarios WHERE correo = ?");
-    $stmt->bind_param("s", $correo);
-    $stmt->execute();
-    $resultado = $stmt->get_result();
-
-    $login_exitoso = false;
-
-    if ($resultado->num_rows === 1) {
-        $usuario = $resultado->fetch_assoc();
-        
-        // SEGURIDAD ESTRICTA: Solo verificar contra el hash de la base de datos
-        if (password_verify($password_ingresado, $usuario['password'])) {
-            $login_exitoso = true;
-            
-            // REGENERACIÓN DE SESIÓN: Previene ataques de Session Fixation
-            session_regenerate_id(true);
-            
-            $_SESSION['id_usuario'] = $usuario['id_usuario'];
-            $_SESSION['nombre'] = $usuario['nombre'];
-            
-            header("Location: explorar.php");
-            exit();
-        }
-    }
-    
-    // Mensaje genérico para no dar pistas a atacantes
-    if (!$login_exitoso) {
+    if ($correo === '' || $password_ingresado === '') {
         $mensaje_error = "Correo o contraseña incorrectos.";
+    } else {
+        $stmt = $conexion->prepare("SELECT id_usuario, nombre, password FROM usuarios WHERE correo = ?");
+        $stmt->bind_param("s", $correo);
+        $stmt->execute();
+        $resultado = $stmt->get_result();
+
+        $login_exitoso = false;
+
+        if ($resultado->num_rows === 1) {
+            $usuario = $resultado->fetch_assoc();
+
+            // SEGURIDAD ESTRICTA: Solo verificar contra el hash de la base de datos
+            if (password_verify($password_ingresado, $usuario['password'])) {
+                $login_exitoso = true;
+
+                // REGENERACIÓN DE SESIÓN: Previene ataques de Session Fixation
+                session_regenerate_id(true);
+
+                $_SESSION['id_usuario'] = $usuario['id_usuario'];
+                $_SESSION['nombre'] = $usuario['nombre'];
+
+                header("Location: explorar.php");
+                exit();
+            }
+        }
+
+        // Mensaje genérico para no dar pistas a atacantes
+        if (!$login_exitoso) {
+            $mensaje_error = "Correo o contraseña incorrectos.";
+        }
+
+        $stmt->close();
     }
-    
-    $stmt->close();
 }
 ?>
 <!DOCTYPE html>
@@ -75,7 +77,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             <?php endif; ?>
             
             <form action="login.php" method="POST">
-                <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
                 
                 <input type="email" name="correo" placeholder="Tu correo electrónico" value="<?php echo htmlspecialchars($correo, ENT_QUOTES, 'UTF-8'); ?>" required>
                 <input type="password" name="password" placeholder="Tu contraseña" required>

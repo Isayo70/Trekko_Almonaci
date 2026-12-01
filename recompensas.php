@@ -1,5 +1,5 @@
 <?php
-include 'bootstrap.php';
+require_once 'bootstrap.php';
 
 if (!isset($_SESSION['id_usuario'])) {
     header("Location: login.php");
@@ -11,10 +11,7 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-$id_usuario = $_SESSION['id_usuario'];
-$mensaje = '';
-$tipo_mensaje = '';
-$cupon_generado = '';
+$id_usuario = (int)$_SESSION['id_usuario'];
 
 // ==========================================
 // CATÁLOGO DE RECOMPENSAS DE SOCIOS
@@ -41,48 +38,59 @@ $recompensas_socios = [
 ];
 
 // ==========================================
-// LÓGICA PARA CANJEAR RECOMPENSAS
+// LÓGICA PARA CANJEAR RECOMPENSAS (POST -> REDIRECT -> GET)
 // ==========================================
-if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST['accion']) && $_POST['accion'] === 'canjear') {
-    if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])) {
-        die("Acción denegada: Token de seguridad inválido.");
-    }
+if ($_SERVER["REQUEST_METHOD"] === "POST" && post_str('accion') === 'canjear') {
+    validar_csrf();
 
-    $id_recompensa = filter_var($_POST['id_recompensa'], FILTER_VALIDATE_INT);
-    
-    // Consultar puntos actuales antes de la transacción
-    $stmt_check = $conexion->prepare("SELECT puntos_exploracion FROM usuarios WHERE id_usuario = ?");
-    $stmt_check->bind_param("i", $id_usuario);
-    $stmt_check->execute();
-    $res_check = $stmt_check->get_result();
-    $puntos_actuales = $res_check->fetch_assoc()['puntos_exploracion'] ?? 0;
-    $stmt_check->close();
+    $id_recompensa = filter_var($_POST['id_recompensa'] ?? null, FILTER_VALIDATE_INT);
 
-    if (isset($recompensas_socios[$id_recompensa])) {
-        $costo = $recompensas_socios[$id_recompensa]['costo_puntos'];
-        
-        if ($puntos_actuales >= $costo) {
-            // Restar puntos de la base de datos
-            $stmt_update = $conexion->prepare("UPDATE usuarios SET puntos_exploracion = puntos_exploracion - ? WHERE id_usuario = ?");
-            $stmt_update->bind_param("ii", $costo, $id_usuario);
-            
-            if ($stmt_update->execute()) {
-                // Generar un código alfanumérico aleatorio como cupón
-                $codigo_cupon = "TREKKO-" . strtoupper(substr(md5(uniqid()), 0, 6));
-                $mensaje = "¡Canje exitoso! Has obtenido: " . $recompensas_socios[$id_recompensa]['nombre'];
-                $tipo_mensaje = "exito";
-                $cupon_generado = $codigo_cupon;
-            } else {
-                $mensaje = "Error al procesar el canje. Intenta de nuevo.";
-                $tipo_mensaje = "error";
-            }
-            $stmt_update->close();
+    if ($id_recompensa !== false && isset($recompensas_socios[$id_recompensa])) {
+        $costo = (int)$recompensas_socios[$id_recompensa]['costo_puntos'];
+
+        // Descuento atómico: solo descuenta si el usuario tiene puntos suficientes
+        $stmt_update = $conexion->prepare(
+            "UPDATE usuarios
+             SET puntos_exploracion = puntos_exploracion - ?
+             WHERE id_usuario = ? AND puntos_exploracion >= ?"
+        );
+        $stmt_update->bind_param("iii", $costo, $id_usuario, $costo);
+        $stmt_update->execute();
+
+        if ($stmt_update->affected_rows === 1) {
+            $codigo_cupon = "TREKKO-" . strtoupper(bin2hex(random_bytes(3)));
+            $_SESSION['flash_recompensa'] = [
+                'mensaje' => "¡Canje exitoso! Has obtenido: " . $recompensas_socios[$id_recompensa]['nombre'],
+                'tipo_mensaje' => "exito",
+                'cupon_generado' => $codigo_cupon
+            ];
         } else {
-            $mensaje = "No tienes suficientes puntos para esta recompensa. ¡Sigue explorando!";
-            $tipo_mensaje = "error";
+            $_SESSION['flash_recompensa'] = [
+                'mensaje' => "No tienes suficientes puntos para esta recompensa. ¡Sigue explorando!",
+                'tipo_mensaje' => "error",
+                'cupon_generado' => ''
+            ];
         }
+        $stmt_update->close();
+    } else {
+        $_SESSION['flash_recompensa'] = [
+            'mensaje' => "Recompensa no válida.",
+            'tipo_mensaje' => "error",
+            'cupon_generado' => ''
+        ];
     }
+
+    header("Location: recompensas.php");
+    exit();
 }
+
+// Recuperar y limpiar mensaje flash tras la redirección
+$flash = $_SESSION['flash_recompensa'] ?? null;
+unset($_SESSION['flash_recompensa']);
+
+$mensaje = $flash['mensaje'] ?? '';
+$tipo_mensaje = $flash['tipo_mensaje'] ?? '';
+$cupon_generado = $flash['cupon_generado'] ?? '';
 
 // ==========================================
 // CONSULTAS ORIGINALES DEL USUARIO (Actualizadas)
@@ -90,16 +98,17 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST['accion']) && $_POST['
 $stmt_puntos = $conexion->prepare("SELECT puntos_exploracion FROM usuarios WHERE id_usuario = ?");
 $stmt_puntos->bind_param("i", $id_usuario);
 $stmt_puntos->execute();
-$puntos = $stmt_puntos->get_result()->fetch_assoc()['puntos_exploracion'] ?? 0;
+$puntos = (int)($stmt_puntos->get_result()->fetch_assoc()['puntos_exploracion'] ?? 0);
 $stmt_puntos->close();
 
 $stmt_viajes = $conexion->prepare("SELECT COUNT(id_itinerario) AS total_viajes FROM itinerarios WHERE id_usuario = ?");
 $stmt_viajes->bind_param("i", $id_usuario);
 $stmt_viajes->execute();
-$total_viajes = $stmt_viajes->get_result()->fetch_assoc()['total_viajes'] ?? 0;
+$total_viajes = (int)($stmt_viajes->get_result()->fetch_assoc()['total_viajes'] ?? 0);
 $stmt_viajes->close();
 
-$total_municipios = $conexion->query("SELECT COUNT(id_municipio) AS total FROM municipios")->fetch_assoc()['total'] ?? 11;
+$res_mun = $conexion->query("SELECT COUNT(id_municipio) AS total FROM municipios");
+$total_municipios = ($res_mun && ($row_mun = $res_mun->fetch_assoc())) ? (int)$row_mun['total'] : 11;
 
 $sql_lista_mun = "SELECT DISTINCT m.nombre 
                   FROM itinerarios i 
@@ -114,7 +123,7 @@ $stmt_lista->execute();
 $res_lista = $stmt_lista->get_result();
 
 $municipios_visitados = [];
-while($fila = $res_lista->fetch_assoc()) {
+while ($fila = $res_lista->fetch_assoc()) {
     $municipios_visitados[] = $fila['nombre'];
 }
 $stmt_lista->close();
@@ -124,7 +133,6 @@ $porcentaje_progreso = ($total_municipios > 0) ? ($municipios_descubiertos / $to
 
 $lugar_mapa = ($municipios_descubiertos > 0) ? end($municipios_visitados) . ", Aguascalientes, Mexico" : "Estado de Aguascalientes, Mexico";
 $url_mapa = "https://maps.google.com/maps?q=" . urlencode($lugar_mapa) . "&output=embed";
-
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -180,7 +188,7 @@ $url_mapa = "https://maps.google.com/maps?q=" . urlencode($lugar_mapa) . "&outpu
             <a href="explorar.php">Explorar</a>
             <a href="itinerario.php">Mi Itinerario</a>
             <a href="recompensas.php">Recompensas</a>
-            <a href="logout.php">Salir (<?php echo htmlspecialchars($_SESSION['nombre']); ?>)</a>
+            <a href="logout.php">Salir (<?php echo htmlspecialchars($_SESSION['nombre'] ?? '', ENT_QUOTES, 'UTF-8'); ?>)</a>
         </nav>
     </header>
 
@@ -215,13 +223,13 @@ $url_mapa = "https://maps.google.com/maps?q=" . urlencode($lugar_mapa) . "&outpu
 
             <?php if ($municipios_descubiertos > 0): ?>
                 <p style="font-size: 0.9em; color: #666;">
-                    <strong>Tus destinos:</strong> <?php echo htmlspecialchars(implode(", ", $municipios_visitados)); ?>
+                    <strong>Tus destinos:</strong> <?php echo htmlspecialchars(implode(", ", $municipios_visitados), ENT_QUOTES, 'UTF-8'); ?>
                 </p>
             <?php endif; ?>
 
             <div class="contenedor-mapa">
                 <iframe 
-                    src="<?php echo $url_mapa; ?>" 
+                    src="<?php echo htmlspecialchars($url_mapa, ENT_QUOTES, 'UTF-8'); ?>" 
                     width="100%" 
                     height="300" 
                     style="border:0;" 
@@ -239,23 +247,23 @@ $url_mapa = "https://maps.google.com/maps?q=" . urlencode($lugar_mapa) . "&outpu
                 <?php foreach ($recompensas_socios as $id => $recompensa): ?>
                     <div class="tarjeta-recompensa">
                         <div>
-                            <span class="costo-recompensa">💎 <?php echo $recompensa['costo_puntos']; ?> pts</span>
+                            <span class="costo-recompensa">💎 <?php echo (int)$recompensa['costo_puntos']; ?> pts</span>
                             <h4 style="margin: 10px 0; color: var(--color-primario); font-size: 1.1em;"><?php echo htmlspecialchars($recompensa['nombre'], ENT_QUOTES, 'UTF-8'); ?></h4>
                             <p style="font-size: 0.9em; color: #555; line-height: 1.4;"><?php echo htmlspecialchars($recompensa['descripcion'], ENT_QUOTES, 'UTF-8'); ?></p>
                         </div>
                         
                         <form action="recompensas.php" method="POST" style="margin-top: 15px;">
-                            <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="accion" value="canjear">
-                            <input type="hidden" name="id_recompensa" value="<?php echo $id; ?>">
+                            <input type="hidden" name="id_recompensa" value="<?php echo (int)$id; ?>">
                             
                             <?php if ($puntos >= $recompensa['costo_puntos']): ?>
-                                <button type="submit" class="btn-submit" onclick="return confirm('¿Deseas gastar <?php echo $recompensa['costo_puntos']; ?> puntos en esta recompensa?');">
+                                <button type="submit" class="btn-submit" onclick="return confirm('¿Deseas gastar <?php echo (int)$recompensa['costo_puntos']; ?> puntos en esta recompensa?');">
                                     🎟️ Canjear
                                 </button>
                             <?php else: ?>
                                 <button type="button" class="btn-submit" style="background-color: #ccc; cursor: not-allowed;" disabled>
-                                    Faltan <?php echo ($recompensa['costo_puntos'] - $puntos); ?> pts
+                                    Faltan <?php echo (int)($recompensa['costo_puntos'] - $puntos); ?> pts
                                 </button>
                             <?php endif; ?>
                         </form>

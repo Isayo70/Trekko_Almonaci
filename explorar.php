@@ -10,28 +10,27 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-$id_usuario = $_SESSION['id_usuario'];
+$id_usuario = (int)$_SESSION['id_usuario'];
 
-if (!isset($_SESSION['itinerario_temporal'])) {
+if (!isset($_SESSION['itinerario_temporal']) || !is_array($_SESSION['itinerario_temporal'])) {
     $_SESSION['itinerario_temporal'] = [];
 }
 
-if (!isset($_SESSION['resenas_usuarios'])) {
+if (!isset($_SESSION['resenas_usuarios']) || !is_array($_SESSION['resenas_usuarios'])) {
     $_SESSION['resenas_usuarios'] = [];
 }
 
 $mensaje_agregado = '';
 
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
-    
-    if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])) {
-        die("Acción denegada: Token de seguridad inválido.");
-    }
+    validar_csrf();
 
-    if (isset($_POST['accion']) && $_POST['accion'] === 'agregar') {
-        $id_experiencia = filter_var($_POST['id_experiencia'], FILTER_VALIDATE_INT);
-        
-        if ($id_experiencia) {
+    $accion = post_str('accion');
+
+    if ($accion === 'agregar') {
+        $id_experiencia = filter_var($_POST['id_experiencia'] ?? null, FILTER_VALIDATE_INT);
+
+        if ($id_experiencia !== false && $id_experiencia > 0) {
             $stmt_check = $conexion->prepare("SELECT nombre, precio, duracion_horas FROM experiencias WHERE id_experiencia = ?");
             $stmt_check->bind_param("i", $id_experiencia);
             $stmt_check->execute();
@@ -39,10 +38,10 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             if ($resultado_check->num_rows > 0) {
                 $datos_reales = $resultado_check->fetch_assoc();
-                
+
                 $ya_existe = false;
                 foreach ($_SESSION['itinerario_temporal'] as $item) {
-                    if ($item['id_experiencia'] === $id_experiencia) {
+                    if ((int)($item['id_experiencia'] ?? 0) === $id_experiencia) {
                         $ya_existe = true;
                         break;
                     }
@@ -53,7 +52,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 } else {
                     $_SESSION['itinerario_temporal'][] = [
                         'id_experiencia' => $id_experiencia,
-                        'nombre'         => $datos_reales['nombre'],
+                        'nombre'         => (string)$datos_reales['nombre'],
                         'precio'         => (float)$datos_reales['precio'],
                         'duracion_horas' => (float)$datos_reales['duracion_horas']
                     ];
@@ -64,15 +63,27 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         }
     }
 
-    if (isset($_POST['accion']) && $_POST['accion'] === 'calificar') {
-        $id_exp_cal = filter_var($_POST['id_experiencia'], FILTER_VALIDATE_INT);
-        $estrellas = filter_var($_POST['estrellas'], FILTER_VALIDATE_INT);
-        $comentario = trim($_POST['comentario'] ?? '');
+    if ($accion === 'calificar') {
+        $id_exp_cal = filter_var($_POST['id_experiencia'] ?? null, FILTER_VALIDATE_INT);
+        $estrellas  = filter_var($_POST['estrellas'] ?? null, FILTER_VALIDATE_INT);
+        $comentario = post_str('comentario');
 
-        if ($id_exp_cal && $estrellas >= 1 && $estrellas <= 5 && !empty($comentario)) {
+        if ($id_exp_cal !== false && $id_exp_cal > 0 && $estrellas !== false && $estrellas >= 1 && $estrellas <= 5 && $comentario !== '') {
+            if (mb_strlen($comentario, 'UTF-8') > 300) {
+                $comentario = mb_substr($comentario, 0, 300, 'UTF-8');
+            }
+
+            if (!isset($_SESSION['resenas_usuarios'][$id_exp_cal]) || !is_array($_SESSION['resenas_usuarios'][$id_exp_cal])) {
+                $_SESSION['resenas_usuarios'][$id_exp_cal] = [];
+            }
+
+            if (count($_SESSION['resenas_usuarios'][$id_exp_cal]) >= 20) {
+                array_shift($_SESSION['resenas_usuarios'][$id_exp_cal]);
+            }
+
             $_SESSION['resenas_usuarios'][$id_exp_cal][] = [
                 'usuario'    => $_SESSION['nombre'] ?? 'Viajero Trekko',
-                'estrellas'  => $estrellas,
+                'estrellas'  => (int)$estrellas,
                 'comentario' => $comentario,
                 'fecha'      => date('d/m/Y')
             ];
@@ -84,16 +95,14 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 // ==========================================
 // MOTOR DE BÚSQUEDA Y LISTADO (GET)
 // ==========================================
-$busqueda = "";
+$busqueda = get_str('busqueda');
 $sql = "SELECT e.id_experiencia, e.nombre, e.descripcion, e.imagen, e.categoria, e.precio, e.duracion_horas, m.nombre AS nombre_municipio 
         FROM experiencias e 
         LEFT JOIN municipios m ON e.id_municipio = m.id_municipio";
 
-if (isset($_GET['busqueda']) && trim($_GET['busqueda']) !== '') {
-    $busqueda = trim($_GET['busqueda']);
-    
+if ($busqueda !== '') {
     $busqueda_segura = "%" . $busqueda . "%";
-    
+
     $sql .= " WHERE e.nombre LIKE ? OR e.categoria LIKE ? OR m.nombre LIKE ?";
     $stmt = $conexion->prepare($sql);
     $stmt->bind_param("sss", $busqueda_segura, $busqueda_segura, $busqueda_segura);
@@ -336,7 +345,7 @@ if (isset($_GET['busqueda']) && trim($_GET['busqueda']) !== '') {
             <a href="explorar.php">Explorar</a>
             <a href="itinerario.php">Mi Itinerario</a>
             <a href="recompensas.php">Recompensas</a>
-            <a href="logout.php">Salir (<?php echo htmlspecialchars($_SESSION['nombre'], ENT_QUOTES, 'UTF-8'); ?>)</a>
+            <a href="logout.php">Salir (<?php echo htmlspecialchars($_SESSION['nombre'] ?? '', ENT_QUOTES, 'UTF-8'); ?>)</a>
             <!-- RECOMENDACIÓN: Traductor / Cambio de idioma -->
             <div id="google_translate_element" class="traductor-box" title="Cambiar idioma"></div>
         </nav>
@@ -346,7 +355,7 @@ if (isset($_GET['busqueda']) && trim($_GET['busqueda']) !== '') {
         <section class="panel-blanco margen-inferior">
             <h2>Encuentra una experiencia</h2>
             <form action="explorar.php" method="GET" class="formulario-busqueda">
-                <input type="text" name="busqueda" placeholder="Buscar por lugar, actividad o categoría..." value="<?php echo htmlspecialchars($busqueda, ENT_QUOTES, 'UTF-8'); ?>" class="input-busqueda">
+                <input type="text" name="busqueda" maxlength="100" placeholder="Buscar por lugar, actividad o categoría..." value="<?php echo htmlspecialchars($busqueda, ENT_QUOTES, 'UTF-8'); ?>" class="input-busqueda">
                 <button type="submit" class="btn-submit btn-ancho-auto">Buscar</button>
             </form>
 
@@ -354,9 +363,9 @@ if (isset($_GET['busqueda']) && trim($_GET['busqueda']) !== '') {
             <div class="filtros-rapidos">
                 <a href="explorar.php" class="chip-filtro">✨ Ver Todo</a>
                 <a href="explorar.php?busqueda=Calvillo" class="chip-filtro">📍 Calvillo</a>
-                <a href="explorar.php?busqueda=San José de Gracia" class="chip-filtro">📍 San José de Gracia</a>
+                <a href="explorar.php?busqueda=San+Jos%C3%A9+de+Gracia" class="chip-filtro">📍 San José de Gracia</a>
                 <a href="explorar.php?busqueda=Asientos" class="chip-filtro">📍 Real de Asientos</a>
-                <a href="explorar.php?busqueda=Gastronomía" class="chip-filtro">🍲 Gastronomía</a>
+                <a href="explorar.php?busqueda=Gastronom%C3%ADa" class="chip-filtro">🍲 Gastronomía</a>
                 <a href="explorar.php?busqueda=Naturaleza" class="chip-filtro">🌲 Naturaleza</a>
                 <a href="explorar.php?busqueda=Cultura" class="chip-filtro">🏛️ Cultura</a>
             </div>
@@ -404,20 +413,20 @@ if (isset($_GET['busqueda']) && trim($_GET['busqueda']) !== '') {
                                 <p class="meta-experiencia">
                                     <strong>📍 <?php echo htmlspecialchars($nombre_mun, ENT_QUOTES, 'UTF-8'); ?></strong> &middot; 
                                     <?php echo htmlspecialchars($row['categoria'], ENT_QUOTES, 'UTF-8'); ?> &middot; 
-                                    ⏱️ <?php echo htmlspecialchars($row['duracion_horas'], ENT_QUOTES, 'UTF-8'); ?> h
+                                    ⏱️ <?php echo htmlspecialchars((string)$row['duracion_horas'], ENT_QUOTES, 'UTF-8'); ?> h
                                 </p>
-                                <a href="<?php echo $url_google_maps; ?>" target="_blank" rel="noopener noreferrer" class="btn-google-maps">
+                                <a href="<?php echo htmlspecialchars($url_google_maps, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer" class="btn-google-maps">
                                     🗺️ Abrir en Google Maps
                                 </a>
                             </div>
                             
                             <div class="flex-between">
                                 <div class="precio-experiencia">
-                                    $<?php echo number_format($row['precio'], 2); ?>
+                                    $<?php echo number_format((float)$row['precio'], 2); ?>
                                 </div>
                                 
                                 <form action="explorar.php" method="POST" class="form-en-linea">
-                                    <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="accion" value="agregar">
                                     <input type="hidden" name="id_experiencia" value="<?php echo $id_exp; ?>">
                                     <button type="submit" class="btn-agregar">Agregar al viaje</button>
@@ -431,10 +440,10 @@ if (isset($_GET['busqueda']) && trim($_GET['busqueda']) !== '') {
                                 <?php if (!empty($_SESSION['resenas_usuarios'][$id_exp])): ?>
                                     <?php foreach ($_SESSION['resenas_usuarios'][$id_exp] as $critica): ?>
                                         <div class="comentario-item">
-                                            <strong><?php echo htmlspecialchars($critica['usuario'], ENT_QUOTES, 'UTF-8'); ?></strong>
-                                            <span style="color: #D4AF37;"><?php echo str_repeat('★', $critica['estrellas']); ?></span>
-                                            <small style="color: #888;">(<?php echo $critica['fecha']; ?>)</small>
-                                            <p style="margin: 4px 0 0 0; color: #444;"><?php echo htmlspecialchars($critica['comentario'], ENT_QUOTES, 'UTF-8'); ?></p>
+                                            <strong><?php echo htmlspecialchars($critica['usuario'] ?? 'Viajero Trekko', ENT_QUOTES, 'UTF-8'); ?></strong>
+                                            <span style="color: #D4AF37;"><?php echo str_repeat('★', max(1, min(5, (int)($critica['estrellas'] ?? 5)))); ?></span>
+                                            <small style="color: #888;">(<?php echo htmlspecialchars($critica['fecha'] ?? '', ENT_QUOTES, 'UTF-8'); ?>)</small>
+                                            <p style="margin: 4px 0 0 0; color: #444;"><?php echo htmlspecialchars($critica['comentario'] ?? '', ENT_QUOTES, 'UTF-8'); ?></p>
                                         </div>
                                     <?php endforeach; ?>
                                 <?php else: ?>
@@ -445,7 +454,7 @@ if (isset($_GET['busqueda']) && trim($_GET['busqueda']) !== '') {
                                 <?php endif; ?>
 
                                 <form action="explorar.php" method="POST" class="form-critica">
-                                    <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="accion" value="calificar">
                                     <input type="hidden" name="id_experiencia" value="<?php echo $id_exp; ?>">
                                     
@@ -459,7 +468,7 @@ if (isset($_GET['busqueda']) && trim($_GET['busqueda']) !== '') {
                                             <option value="1">★☆☆☆☆ (1 - Pésimo)</option>
                                         </select>
                                     </div>
-                                    <input type="text" name="comentario" placeholder="Escribe tu crítica o recomendación de este lugar..." required style="padding: 8px 12px; border-radius: 6px; border: 1px solid #ccc;">
+                                    <input type="text" name="comentario" maxlength="300" placeholder="Escribe tu crítica o recomendación de este lugar..." required style="padding: 8px 12px; border-radius: 6px; border: 1px solid #ccc;">
                                     <button type="submit" class="btn-agregar" style="padding: 6px 16px; font-size: 0.85rem; align-self: flex-end;">Publicar crítica</button>
                                 </form>
                             </details>

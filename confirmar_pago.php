@@ -1,9 +1,45 @@
 <?php
-session_start();
-include 'bootstrap.php'; 
+require_once 'bootstrap.php';
 
-$monto = $_POST['monto'] ?? 0;
-$id_itinerario = $_POST['id_reserva'] ?? 0;
+if (!isset($_SESSION['id_usuario'])) {
+    header("Location: login.php");
+    exit();
+}
+
+$id_usuario = (int)$_SESSION['id_usuario'];
+
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    validar_csrf();
+}
+
+$id_raw = $_POST['id_itinerario'] ?? $_POST['id_reserva'] ?? $_GET['id_itinerario'] ?? $_GET['id_reserva'] ?? null;
+$id_itinerario = filter_var($id_raw, FILTER_VALIDATE_INT);
+
+if ($id_itinerario === false || $id_itinerario <= 0) {
+    header("Location: itinerario.php");
+    exit();
+}
+
+$stmt = $conexion->prepare(
+    "SELECT nombre_itinerario, presupuesto_total
+     FROM itinerarios
+     WHERE id_itinerario = ? AND id_usuario = ?"
+);
+$stmt->bind_param("ii", $id_itinerario, $id_usuario);
+$stmt->execute();
+$resultado = $stmt->get_result();
+
+if ($resultado->num_rows !== 1) {
+    $stmt->close();
+    header("Location: itinerario.php");
+    exit();
+}
+
+$viaje = $resultado->fetch_assoc();
+$stmt->close();
+
+$nombre_viaje = $viaje['nombre_itinerario'] ?? 'Itinerario';
+$monto_real = max(0.0, (float)($viaje['presupuesto_total'] ?? 0));
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -74,7 +110,7 @@ $id_itinerario = $_POST['id_reserva'] ?? 0;
             <h2 class="texto-destacado">¡Pago Exitoso!</h2>
             
             <p class="detalle-pago">
-                Se ha procesado correctamente tu pago por <strong>$<?php echo number_format($monto, 2); ?> MXN</strong>.
+                Se ha procesado correctamente tu pago por <strong>$<?php echo number_format($monto_real, 2); ?> MXN</strong> para <strong><?php echo htmlspecialchars($nombre_viaje, ENT_QUOTES, 'UTF-8'); ?></strong>.
             </p>
             <p style="color: #666;">
                 Tu viaje está confirmado. ¡Prepárate para disfrutar tu experiencia turística!
