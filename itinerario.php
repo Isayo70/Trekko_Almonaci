@@ -23,9 +23,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     }
 }
 
-// ==========================================
-// ELIMINAR 1 SOLA ACTIVIDAD DEL VIAJE TEMPORAL
-// ==========================================
+
 if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST['accion']) && $_POST['accion'] === 'eliminar') {
     $indice = filter_var($_POST['indice'], FILTER_VALIDATE_INT);
     if ($indice !== false && isset($_SESSION['itinerario_temporal'][$indice])) {
@@ -35,23 +33,17 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST['accion']) && $_POST['
     }
 }
 
-// ==========================================
-// CANCELAR Y VACIAR EL VIAJE TEMPORAL (CARRITO)
-// ==========================================
+
 if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST['accion']) && $_POST['accion'] === 'cancelar') {
     $_SESSION['itinerario_temporal'] = [];
     $mensaje = "El armado del viaje ha sido cancelado.";
     $tipo_mensaje = 'exito';
 }
 
-// ==========================================
-// NUEVO: CANCELAR VIAJE YA GUARDADO EN BD
-// ==========================================
 if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST['accion']) && $_POST['accion'] === 'cancelar_guardado') {
     $id_itinerario_cancelar = filter_var($_POST['id_itinerario'], FILTER_VALIDATE_INT);
     
     if ($id_itinerario_cancelar) {
-        // Verificar que el viaje le pertenezca al usuario actual (Seguridad)
         $stmt_check = $conexion->prepare("SELECT id_itinerario FROM itinerarios WHERE id_itinerario = ? AND id_usuario = ?");
         $stmt_check->bind_param("ii", $id_itinerario_cancelar, $id_usuario);
         $stmt_check->execute();

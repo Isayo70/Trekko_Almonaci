@@ -64,7 +64,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         }
     }
 
-    // 2. Publicar crítica / calificación gratuita (Recomendación Adultos Jóvenes y Tours Ags)
     if (isset($_POST['accion']) && $_POST['accion'] === 'calificar') {
         $id_exp_cal = filter_var($_POST['id_experiencia'], FILTER_VALIDATE_INT);
         $estrellas = filter_var($_POST['estrellas'], FILTER_VALIDATE_INT);
